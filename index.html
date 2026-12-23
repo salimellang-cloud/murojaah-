@@ -110,6 +110,17 @@ nav button.active{color:var(--pri)}
         <button class="warn sm" onclick="markReviewCurrent('kurang')">Kurang (+3 hr)</button>
         <button class="bad sm" onclick="markReviewCurrent('lupa')">Lupa (+1 hr)</button>
       </div>
+      <details id="playlist" style="margin-top:10px">
+        <summary style="cursor:pointer;font-weight:700">🎧 Daftar Putar Qari</summary>
+        <div class="muted" style="margin-top:6px">Memutar ayat sesuai rentang di atas.</div>
+        <div class="bar">
+          <button class="pri sm" onclick="playAllQaris()">▶ Putar Semua Qari</button>
+          <button class="sm" onclick="stopAudio()">■ Stop</button>
+          <button class="sm blue" onclick="checkQaris()">Cek Semua Suara</button>
+        </div>
+        <div id="checkInfo" class="muted" style="margin-top:6px"></div>
+        <div id="qariList" style="max-height:260px;overflow-y:auto"></div>
+      </details>
       <div class="muted" style="margin-top:8px">Ketuk nomor ayat untuk Audio / Setor.</div>
       <div id="surahAyahs" style="margin-top:10px"></div>
     </div>
@@ -293,6 +304,7 @@ function renderQariOptions(){
     `<option value="${q.id}" ${q.id === state.selectedQari ? 'selected' : ''}>${q.name}${q.style ? ' — ' + q.style : ''}</option>`
   ).join('');
   updateQariMeta();
+  renderPlaylist();
 }
 function updateQariMeta(){
   const found = state.qaris.find(q => q.id === state.selectedQari);
@@ -467,33 +479,132 @@ function toggleHideAll(ctx){
 }
 
 /* ===== AUDIO ===== */
-let audioToken = 0;
+let audioToken = 0, playingQari = '', checkToken = 0;
+const qariStatus = {};
+const qariName = id => { const q = state.qaris.find(x => x.id === id); return q ? q.name + (q.style ? ' — ' + q.style : '') : id; };
+// alamat utama dari API, lalu cadangan beberapa kualitas suara
+function audioUrls(a, qari){
+  return [...new Set([a.audio, ...(a.audioSecondary || []),
+    ...[128,64,192,48,40,32].map(b => `https://cdn.islamic.network/quran/audio/${b}/${qari}/${a.number}.mp3`)].filter(Boolean))];
+}
 function stopAudio(){
   audioToken++;
   state.audio.onended = state.audio.onerror = null;
   state.audio.pause();
+  playingQari = '';
+  renderPlaylist();
   $('audioStatus').textContent = 'Audio siap';
+}
+// putar satu ayat; hasil false jika semua alamat gagal atau dihentikan
+async function playOne(a, qari, my){
+  for(const url of audioUrls(a, qari)){
+    if(my !== audioToken) return false;
+    const ok = await new Promise(done => {
+      let left = parseInt($('audioRepeat').value) || 1;
+      const au = state.audio;
+      const timer = setTimeout(() => done(false), 15000);
+      au.onerror = () => { clearTimeout(timer); done(false); };
+      au.onended = () => {
+        if(--left > 0){ au.currentTime = 0; au.play().catch(() => done(false)); }
+        else done(true);
+      };
+      au.src = url;
+      au.play().then(() => clearTimeout(timer)).catch(() => { clearTimeout(timer); done(false); });
+    });
+    if(ok) return my === audioToken;
+  }
+  return false;
+}
+async function playRange(surah, from, to, qari, my){
+  playingQari = qari; renderPlaylist();
+  try{
+    $('audioStatus').textContent = 'Memuat audio';
+    const d = await getData(`/surah/${surah}/${qari}`);
+    for(let n = from; n <= to; n++){
+      if(my !== audioToken) return false;
+      $('audioStatus').textContent = 'Memutar ' + surah + ':' + n;
+      if(!await playOne(d.ayahs[n-1], qari, my)) return false;
+    }
+    return true;
+  }catch(e){ return false; }
+}
+function finishAudio(my, ok, qari){
+  if(my !== audioToken) return;
+  playingQari = ''; renderPlaylist();
+  $('audioStatus').textContent = ok ? 'Audio siap' : 'Audio gagal';
+  if(!ok) $('checkInfo').textContent = 'Gagal memutar: ' + qariName(qari);
 }
 async function playAyah(surah, ayah){
   stopAudio();
   const my = audioToken;
-  const fail = () => { if(my === audioToken) $('audioStatus').textContent = 'Audio gagal'; };
-  $('audioStatus').textContent = 'Memuat audio';
-  try{
-    const d = await getData(`/surah/${surah}/${state.selectedQari}`);
+  finishAudio(my, await playRange(surah, ayah, ayah, state.selectedQari, my), state.selectedQari);
+}
+function currentRange(){
+  const s = state.currentSurah;
+  if(!s) return null;
+  const from = Math.max(1, parseInt($('rangeStart').value) || 1);
+  return {surah:s.number, from, to:Math.max(from, Math.min(s.numberOfAyahs, parseInt($('rangeEnd').value) || s.numberOfAyahs))};
+}
+async function playQari(qari){
+  const r = currentRange();
+  if(!r) return;
+  stopAudio(); $('checkInfo').textContent = '';
+  const my = audioToken;
+  finishAudio(my, await playRange(r.surah, r.from, r.to, qari, my), qari);
+}
+async function playAllQaris(){
+  const r = currentRange();
+  if(!r) return;
+  stopAudio();
+  const my = audioToken, list = state.qaris.slice(), failed = [];
+  for(let i = 0; i < list.length; i++){
     if(my !== audioToken) return;
-    const url = d.ayahs[ayah-1].audio;
-    if(!url) return fail();
-    let left = parseInt($('audioRepeat').value) || 1;
-    state.audio.src = url;
-    state.audio.onerror = fail;
-    state.audio.onended = () => {
-      if(--left > 0){ state.audio.currentTime = 0; state.audio.play().catch(fail); }
-      else $('audioStatus').textContent = 'Audio siap';
-    };
-    await state.audio.play();
-    $('audioStatus').textContent = 'Memutar ' + surah + ':' + ayah;
-  }catch(e){ fail(); }
+    $('checkInfo').textContent = `Qari ${i+1}/${list.length}: ${qariName(list[i].id)}`;
+    if(!await playRange(r.surah, r.from, r.to, list[i].id, my) && my === audioToken){
+      qariStatus[list[i].id] = '❌'; failed.push(list[i].id);
+    }
+  }
+  finishAudio(my, true);
+  if(my === audioToken) $('checkInfo').textContent = 'Selesai. Gagal: ' + (failed.map(qariName).join(', ') || 'tidak ada');
+}
+function renderPlaylist(){
+  const box = document.getElementById('qariList');
+  if(!box) return;
+  const top = box.scrollTop;
+  box.innerHTML = state.qaris.map(q => `<div class="surah-item" onclick="playQari('${esc(q.id)}')">
+    <div>${qariStatus[q.id] || ''} ${q.id === playingQari ? '<b style="color:var(--pri)">' : ''}${esc(qariName(q.id))}${q.id === playingQari ? '</b>' : ''}</div>
+    <span class="chip">${q.id === playingQari ? '🔊' : '▶'}</span></div>`).join('');
+  box.scrollTop = top;
+}
+// tes muat audio ayat pertama untuk setiap qari
+function canLoad(url){
+  return new Promise(done => {
+    const au = new Audio();
+    const end = ok => { clearTimeout(timer); au.onloadedmetadata = au.onerror = null; au.removeAttribute('src'); au.load(); done(ok); };
+    const timer = setTimeout(() => end(false), 8000);
+    au.preload = 'metadata';
+    au.onloadedmetadata = () => end(true);
+    au.onerror = () => end(false);
+    au.src = url;
+  });
+}
+async function checkQaris(){
+  const my = ++checkToken, list = state.qaris.slice();
+  let good = 0;
+  for(let i = 0; i < list.length; i++){
+    const id = list[i].id;
+    $('checkInfo').textContent = `Mengecek ${i+1}/${list.length}: ${qariName(id)}`;
+    let ok = false;
+    try{
+      const a = (await getData(`/surah/1/${id}`)).ayahs[0];
+      for(const url of audioUrls(a, id)) if(ok = await canLoad(url)) break;
+    }catch(e){}
+    if(my !== checkToken) return;
+    qariStatus[id] = ok ? '✅' : '❌';
+    if(ok) good++;
+    renderPlaylist();
+  }
+  $('checkInfo').textContent = `Selesai: ${good} dari ${list.length} qari bisa diputar.`;
 }
 
 /* ===== JADWAL ===== */
