@@ -200,6 +200,8 @@ nav button.active{color:var(--pri)}
         <button class="sm" onclick="skipWord()">Lewati Kata</button>
       </div>
       <div id="setorStatus" style="margin-top:8px;font-weight:600"></div>
+      <div class="muted">Teks terdengar:</div>
+      <div id="setorHeard" class="ar" style="font-size:20px;color:var(--pri);min-height:34px"></div>
       <div class="disclaimer">
         Catatan: Pemeriksaan suara otomatis ini hanya mencocokkan teks Arab (setelah normalisasi harakat &amp; alif) dan urutan kata — <b>bukan penilaian tajwid</b>, mad, atau makhraj.
       </div>
@@ -207,8 +209,8 @@ nav button.active{color:var(--pri)}
     <div class="card">
       <div class="muted">Ayat setoran:</div>
       <div id="setorWords" class="ar" style="margin-top:6px"></div>
-      <div class="muted" style="margin-top:10px">Teks terdengar:</div>
-      <div id="setorHeard" class="ar" style="font-size:20px;color:var(--pri);min-height:34px"></div>
+      
+      
       
     </div>
   </section>
@@ -744,28 +746,63 @@ function skipWord(){
   setorPos++; setorBad = -1; renderSetor();
 }
 // cocokkan ucapan satu per satu; berhenti pada kesalahan pertama
-function checkSpoken(text){
-  const h = text.split(/\s+/).filter(Boolean).map(norm).filter(Boolean);
-  const t = i => setorList[i] ? norm(setorList[i].text) : null;
-  const opening = ['اعوذ','بالله','من','الشيطان','الرجيم','بسم','الله','الرحمن','الرحيم'].map(norm);
-  for(let i = 0; i < h.length && setorPos < setorList.length; i++){
-    const w = h[i];
-    if(w === t(setorPos)) setorPos++;
-    else if(setorList[setorPos+1] && w === t(setorPos) + t(setorPos+1)) setorPos += 2;
-    else if(h[i+1] && w + h[i+1] === t(setorPos)){ setorPos++; i++; }
-    else if(setorList.slice(Math.max(0, setorPos-4), setorPos).some(x => norm(x.text) === w)) continue; // mengulang kata sebelumnya
-    else if(setorPos === 0 && opening.includes(w)) continue;
-    else {
-      setorBad = setorPos; renderSetor(); beep();
-      const prev = setorList.slice(Math.max(0, setorPos-2), setorPos).map(x => x.show).join(' ');
-      $('setorStatus').innerHTML = `<span style="color:var(--bad)">Salah, ulangi${prev ? ' setelah: <span class="ar" style="font-size:20px">' + esc(prev) + '</span>' : ' dari awal ayat'}</span>`;
-      return;
-    }
-    setorBad = -1;
+// samakan variasi ejaan dari pengenal suara
+const loose = w => norm(w).replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ئ/g,'ي').replace(/ؤ/g,'و').replace(/ء/g,'');
+function editDistance(a, b){
+  let row = [...Array(b.length+1).keys()];
+  for(let i = 1; i <= a.length; i++){
+    const next = [i];
+    for(let j = 1; j <= b.length; j++) next[j] = Math.min(next[j-1]+1, row[j]+1, row[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    row = next;
   }
-  renderSetor();
-  if(setorPos >= setorList.length){ stopSetor(); $('setorStatus').textContent = 'Selesai, semua kata terbaca.'; }
-  else $('setorStatus').textContent = 'Benar, lanjutkan...';
+  return row[b.length];
+}
+// kata pendek harus tepat; kata panjang boleh meleset sedikit
+function sameWord(a, b){
+  if(a === b) return true;
+  const n = Math.min(a.length, b.length);
+  return n >= 4 && editDistance(a, b) <= (n >= 7 ? 2 : 1);
+}
+// cocokkan ucapan mulai dari posisi tertentu, tanpa mengubah tampilan
+function matchSpoken(start, text){
+  const h = text.split(/\s+/).map(loose).filter(Boolean);
+  const t = i => setorList[i] ? loose(setorList[i].text) : null;
+  const opening = ['اعوذ','بالله','من','الشيطان','الرجيم','بسم','الله','الرحمن','الرحيم'].map(loose);
+  let pos = start;
+  for(let i = 0; i < h.length && pos < setorList.length; i++){
+    const w = h[i];
+    if(sameWord(w, t(pos))) pos++;
+    else if(setorList[pos+1] && sameWord(w, t(pos) + t(pos+1))) pos += 2;
+    else if(h[i+1] && sameWord(w + h[i+1], t(pos))){ pos++; i++; }
+    else {
+      // mengulang dari awal ayat atau beberapa kata sebelumnya
+      let from = Math.max(0, pos-4);
+      while(from > 0 && setorList[from-1].ayah === setorList[Math.min(pos, setorList.length-1)].ayah) from--;
+      if(setorList.slice(from, pos).some(x => sameWord(loose(x.text), w))) continue;
+      if(pos === 0 && opening.includes(w)) continue;
+      return {pos, bad:true};
+    }
+  }
+  return {pos, bad:false};
+}
+function scrollToWord(){
+  const el = $('setorWords').querySelectorAll('.word')[Math.min(setorPos, setorList.length-1)];
+  if(el && el.scrollIntoView) el.scrollIntoView({block:'nearest', behavior:'smooth'});
+}
+// hasil akhir: pilih alternatif terbaik, lalu nilai benar atau salah
+function checkSpoken(texts, start = setorPos){
+  const results = [].concat(texts).map(x => matchSpoken(start, x));
+  const best = results.reduce((a, b) => b.pos > a.pos || (b.pos === a.pos && a.bad && !b.bad) ? b : a);
+  setorPos = best.pos;
+  setorBad = best.bad ? setorPos : -1;
+  renderSetor(); scrollToWord();
+  if(best.bad){
+    beep();
+    const prev = setorList.slice(Math.max(0, setorPos-2), setorPos).map(x => x.show).join(' ');
+    $('setorStatus').innerHTML = `<span style="color:var(--bad)">Salah, ulangi${prev ? ' setelah: <span class="ar" style="font-size:20px">' + esc(prev) + '</span>' : ' dari awal ayat'}</span>`;
+  }else if(setorPos >= setorList.length){
+    stopSetor(); $('setorStatus').textContent = 'Selesai, semua kata terbaca.';
+  }else $('setorStatus').textContent = 'Benar, lanjutkan...';
 }
 function beep(){
   try{
@@ -786,28 +823,47 @@ function startSetor(){
   stopAudio(); stopSetor();
   if(setorPos >= setorList.length){ setorPos = 0; setorBad = -1; renderSetor(); }
   try{ audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); }catch(e){}
-  listening = true; setorButtons(true);
+  listening = true; silentRounds = 0; setorButtons(true);
   $('setorStatus').textContent = 'Mendengarkan...';
   listen(SR);
 }
 // satu sesi per ucapan, lalu menyala lagi (lebih stabil di Android)
+let silentRounds = 0;
 function listen(SR){
   const r = new SR();
-  let error = '';
+  let base = setorPos;
+  let error = '', pending = '';
   state.recognition = r;
-  r.lang = 'ar-SA'; r.continuous = false; r.interimResults = true;
+  r.lang = 'ar-SA'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 5;
+  r.onspeechstart = () => { if(state.recognition === r) $('setorStatus').textContent = 'Suara terdengar...'; };
   r.onresult = e => {
     if(state.recognition !== r) return;
-    const res = e.results[e.results.length-1];
-    $('setorHeard').textContent = res[0].transcript;
-    if(res.isFinal) checkSpoken(res[0].transcript);
+    silentRounds = 0;
+    const list = Array.from(e.results), res = list[list.length-1];
+    const text = list.map(x => x[0].transcript).join(' ');
+    $('setorHeard').textContent = text;
+    if(res.isFinal){
+      pending = '';
+      const head = list.slice(0, -1).map(x => x[0].transcript).join(' ');
+      checkSpoken(Array.from(res).map(a => head + ' ' + a.transcript), base);
+      base = setorPos;
+    }else{
+      pending = text;
+      // buka kata yang sudah benar tanpa menunggu jeda; kesalahan dinilai di akhir
+      const m = matchSpoken(base, text);
+      if(m.pos > setorPos){ setorPos = m.pos; setorBad = -1; renderSetor(); scrollToWord(); }
+    }
   };
   r.onerror = e => { error = e.error; };
   r.onend = () => {
     if(state.recognition !== r || !listening) return;
+    if(pending) checkSpoken(pending, base);
+    else silentRounds++;
+    if(!listening) return;
     if(error && error !== 'no-speech' && error !== 'aborted'){
-      stopSetor(); $('setorStatus').textContent = 'Mikrofon gagal: ' + error; return;
+      stopSetor(); $('setorStatus').textContent = 'Mikrofon gagal (' + error + '). Buka di Google Chrome dan izinkan mikrofon.'; return;
     }
+    if(silentRounds >= 3) $('setorStatus').textContent = 'Suara belum tertangkap. Buka di Google Chrome, cek izin mikrofon, dan dekatkan HP.';
     setTimeout(() => { if(listening && state.recognition === r) listen(SR); }, 150);
   };
   try{ r.start(); }catch(e){ stopSetor(); $('setorStatus').textContent = 'Mikrofon tidak bisa dimulai.'; }
