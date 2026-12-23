@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Murojaah Al-Qur'an</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Lateef&family=Noto+Naskh+Arabic&family=Scheherazade+New&display=swap">
 <style>
 :root{--bg:#f6f7f4;--card:#ffffff;--ink:#1b2a22;--muted:#64746b;--pri:#0f6b4f;--pri2:#168f69;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--blue:#1d4ed8;--line:#e2e8e4;--shadow:0 2px 10px rgba(0,0,0,.05)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -27,7 +28,7 @@ button.blue{background:#dbeafe;color:var(--blue)}
 button.sm{padding:6px 9px;font-size:12px;border-radius:8px}
 .chip{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;background:#eef2ef;color:var(--muted)}
 .chip.ok{background:#dcfce7;color:var(--ok)}.chip.warn{background:#fef3c7;color:var(--warn)}.chip.bad{background:#fee2e2;color:var(--bad)}
-.ar{font-family:"Amiri","Traditional Arabic","Scheherazade New",serif;direction:rtl;text-align:right;font-size:26px;line-height:2.1;word-spacing:3px}
+.ar{font-family:var(--qfont,"Amiri Quran"),"Traditional Arabic",serif;direction:rtl;text-align:right;font-size:26px;line-height:2.1;word-spacing:3px}
 .word{display:inline-block;padding:0 3px;margin:0 1px;border-radius:6px;cursor:pointer;transition:background .15s}
 .word.hidden-w{background:#e5e7eb;color:transparent;min-width:34px;border-radius:6px;user-select:none}
 .word.m-blue{background:#dbeafe;color:#1e3a8a}
@@ -54,6 +55,29 @@ nav button.active{color:var(--pri)}
 .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
 .stat{background:#f1f5f2;border-radius:10px;padding:8px;text-align:center}
 .stat b{font-size:18px;display:block;color:var(--pri)}
+.mushaf{border:3px double var(--pri);border-radius:12px;padding:8px 10px}
+.mushaf .ar{text-align:justify;text-align-last:center}
+.surah-banner{border:1px solid var(--pri);border-radius:8px;text-align:center;margin:8px 0;padding:2px;background:rgba(22,143,105,.12)}
+.mushaf .surah-banner .ar,.mushaf .basmalah{text-align:center}
+#btnExitFull{display:none}
+body.full header,body.full nav,body.full main>.card,body.full #tab-page>.card:not(#mushafCard){display:none}
+body.full{padding-bottom:0}
+body.full #btnExitFull{display:block;width:100%;margin-bottom:8px}
+:root{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1512;--card:#171f1b;--ink:#e8efea;--muted:#9aaba2;--pri:#2fae85;--pri2:#43c79c;--line:#2b3832;--bad:#f87171}
+[data-theme="dark"] header,[data-theme="dark"] button.pri{background:#0f6b4f;color:#fff}
+[data-theme="dark"] :is(input,select,textarea){background:#101613}
+[data-theme="dark"] :is(button,.chip,.stat){background:#25302b}
+[data-theme="dark"] nav{background:#131a16}
+[data-theme="dark"] nav button{background:none}
+[data-theme="dark"] :is(button.ok,.chip.ok,.word.s-ok){background:#14391f;color:#86efac}
+[data-theme="dark"] :is(button.warn,.chip.warn,.disclaimer){background:#3a2e0d;color:#fcd34d;border-color:#5c4a14}
+[data-theme="dark"] :is(button.bad,.chip.bad,.word.m-red,.word.s-bad){background:#431c1c;color:#fca5a5}
+[data-theme="dark"] :is(button.blue,.word.m-blue){background:#172c4f;color:#93c5fd}
+[data-theme="dark"] .ayah-box.m-blue{background:#13223a}
+[data-theme="dark"] .ayah-box.m-red{background:#321717}
+[data-theme="dark"] .ayah-num{background:#1d3a2e}
+[data-theme="dark"] .word.hidden-w{background:#37433d;color:transparent}
 </style>
 </head>
 <body>
@@ -72,6 +96,19 @@ nav button.active{color:var(--pri)}
       <select id="qariSelect" onchange="onQariChange()" style="flex:1"></select>
     </div>
     <div id="qariMeta" class="muted" style="margin-top:4px;font-size:11px">Sumber: Alquran Cloud API</div>
+    <div class="row nowrap" style="margin-top:8px">
+      <select id="fontSelect" onchange="setFont(this.value)" title="Model tulisan">
+        <option value="Amiri Quran">Tulisan: Amiri Quran</option>
+        <option value="Scheherazade New">Tulisan: Scheherazade</option>
+        <option value="Noto Naskh Arabic">Tulisan: Naskh</option>
+        <option value="Lateef">Tulisan: Lateef</option>
+      </select>
+      <select id="themeSelect" onchange="setTheme(this.value)" title="Warna">
+        <option value="light">Warna: Terang</option>
+        <option value="dark">Warna: Gelap</option>
+        <option value="auto">Ikuti HP</option>
+      </select>
+    </div>
   </div>
   <!-- TAB SURAH -->
   <section id="tab-surah">
@@ -151,7 +188,14 @@ nav button.active{color:var(--pri)}
         </div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="mushafCard">
+      <button class="sm" id="btnExitFull" onclick="toggleFull()">✕ Keluar Layar Penuh</button>
+      <div class="bar" style="margin:0 0 8px">
+        <button class="pri sm" id="btnView" onclick="toggleMushaf()">Tampilan Per Ayat</button>
+        <button class="sm" onclick="toggleFull()">⛶ Layar Penuh</button>
+        <button class="sm" onclick="changePage(-1)">◀ Sebelumnya</button>
+        <button class="sm" onclick="changePage(1)">Berikutnya ▶</button>
+      </div>
       <div id="pageMeta" class="muted" style="margin-bottom:6px">Halaman 1</div>
       <div id="pageContent"></div>
       <div id="nextPageHint" class="next-page-hint hidden">
@@ -247,7 +291,7 @@ nav button.active{color:var(--pri)}
 </main>
 <nav>
   <button class="active" onclick="switchTab('surah',this)"><span>📖</span>Surah</button>
-  <button onclick="switchTab('page',this)"><span>📄</span>Halaman</button>
+  <button onclick="switchTab('page',this)"><span>📄</span>Mushaf</button>
   <button onclick="switchTab('today',this)"><span>📅</span>Hari Ini</button>
   <button onclick="switchTab('setor',this)"><span>🎤</span>Setor</button>
   <button onclick="switchTab('guru',this)"><span>🧑‍🏫</span>Guru</button>
@@ -350,8 +394,10 @@ function wibTodayStr(offsetDays=0){
   return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 }
 function updateClock(){
-  const s = new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date());
-  document.getElementById('wibClock').textContent = s + ' WIB';
+  const fmt = (locale, o) => new Intl.DateTimeFormat(locale, {timeZone:'Asia/Jakarta', ...o}).format(new Date());
+  const masehi = fmt('id-ID', {weekday:'short', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+  const hijri = fmt('id-ID-u-ca-islamic-umalqura', {day:'numeric', month:'long', year:'numeric'}).replace(/\s*H$/, '');
+  document.getElementById('wibClock').innerHTML = masehi + ' WIB<br>' + hijri + ' H';
 }
 setInterval(updateClock, 30000); updateClock();
 function saveLS(k,v){ try{ store.setItem(k, JSON.stringify(v)); }catch(e){ alert('Gagal menyimpan.'); } }
@@ -676,9 +722,59 @@ async function loadPage(p){
     }catch(e){}
   }
 }
-function renderPage(){
-  $('pageContent').innerHTML = state.pageAyahs.map(a => ayahHTML('page', a.surah.number, a)).join('');
+let mushafView = store.getItem('mj_view') !== 'ayat';
+function mushafHTML(){
+  let html = '', run = '';
+  const flush = () => { if(run) html += `<div class="ar">${run}</div>`; run = ''; };
+  state.pageAyahs.forEach(a => {
+    const surah = a.surah.number, n = a.numberInSurah, words = splitWords(a.text), skip = basmalahCount(surah, n);
+    if(n === 1){
+      flush();
+      html += `<div class="surah-banner"><div class="ar">${esc(a.surah.name)}</div></div>`;
+      if(skip) html += `<div class="ar basmalah">${esc(words.slice(0,skip).join(' '))}</div>`;
+    }
+    run += words.slice(skip).map((w, i) => {
+      const wk = surah + ':' + n + ':' + (i + skip), mark = state.marks[wk];
+      const cls = ['word', mark ? 'm-' + mark : '', state.hideAllPage && !state.revealedWords.has(wk) ? 'hidden-w' : ''].join(' ');
+      return `<span class="${cls}" onclick="tapWord('page','${wk}')">${esc(w)}</span>`;
+    }).join(' ') + ` <span class="ayah-num" onclick="playAyah(${surah},${n})">${n}</span> `;
+  });
+  flush();
+  return `<div class="mushaf">${html}</div>`;
 }
+function renderPage(){
+  $('btnView').textContent = mushafView ? 'Tampilan Per Ayat' : 'Tampilan Mushaf';
+  $('pageContent').innerHTML = !state.pageAyahs.length ? '' : mushafView ? mushafHTML() : state.pageAyahs.map(a => ayahHTML('page', a.surah.number, a)).join('');
+}
+function toggleMushaf(){
+  mushafView = !mushafView;
+  store.setItem('mj_view', mushafView ? 'mushaf' : 'ayat');
+  renderPage();
+}
+function toggleFull(){ document.body.classList.toggle('full'); }
+// geser ke kanan = halaman berikutnya, seperti membuka mushaf
+let touchX = null, touchY = 0;
+$('mushafCard').addEventListener('touchstart', e => { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; }, {passive:true});
+$('mushafCard').addEventListener('touchend', e => {
+  if(touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY;
+  touchX = null;
+  if(Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) changePage(dx > 0 ? 1 : -1);
+});
+
+/* ===== TULISAN & WARNA ===== */
+function setFont(f){
+  document.documentElement.style.setProperty('--qfont', `"${f}"`);
+  store.setItem('mj_font', f); $('fontSelect').value = f;
+}
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function setTheme(t){
+  document.documentElement.dataset.theme = t === 'dark' || (t === 'auto' && darkQuery && darkQuery.matches) ? 'dark' : 'light';
+  store.setItem('mj_theme', t); $('themeSelect').value = t;
+}
+if(darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', () => setTheme($('themeSelect').value));
+setFont(store.getItem('mj_font') || 'Amiri Quran');
+setTheme(store.getItem('mj_theme') || 'light');
 function changePage(step){ loadPage(state.currentPage + step); }
 function savePageNote(){ state.notes[state.currentPage] = $('pageNote').value; saveLS(LS.notes, state.notes); }
 function setMarkMode(m){
