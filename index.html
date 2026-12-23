@@ -38,7 +38,8 @@ button.sm{padding:6px 9px;font-size:12px;border-radius:8px}
 .ayah-box:first-child{border-top:none}
 .ayah-box.m-blue{background:#eff6ff;border-radius:10px;padding:10px}
 .ayah-box.m-red{background:#fef2f2;border-radius:10px;padding:10px}
-.ayah-num{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#e6f4ee;color:var(--pri);font-size:11px;font-weight:700}
+.ayah-box .ayah-acts{display:none}.ayah-box.open .ayah-acts{display:flex}
+.ayah-num{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#e6f4ee;color:var(--pri);font-size:11px;font-weight:700}
 .surah-item{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .surah-item:last-child{border-bottom:none}
 .next-page-hint{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);display:flex;justify-content:flex-start;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
@@ -109,6 +110,7 @@ nav button.active{color:var(--pri)}
         <button class="warn sm" onclick="markReviewCurrent('kurang')">Kurang (+3 hr)</button>
         <button class="bad sm" onclick="markReviewCurrent('lupa')">Lupa (+1 hr)</button>
       </div>
+      <div class="muted" style="margin-top:8px">Ketuk nomor ayat untuk Audio / Setor.</div>
       <div id="surahAyahs" style="margin-top:10px"></div>
     </div>
   </section>
@@ -172,25 +174,31 @@ nav button.active{color:var(--pri)}
     <div class="card">
       <b>Setor Hafalan (Suara ar-SA)</b>
       <div class="row nowrap" style="margin-top:8px">
-        <select id="setorSurah"></select>
-        <input type="number" id="setorAyah" min="1" value="1" style="max-width:72px" title="Ayat">
+        <select id="setorSurah" onchange="$('setorAyah').value=1;$('setorEnd').value='';loadSetorAyah()"></select>
+      </div>
+      <div class="row nowrap" style="margin-top:8px">
+        <input type="number" id="setorAyah" min="1" value="1" style="max-width:75px" title="Dari ayat">
+        <span class="muted">s/d</span>
+        <input type="number" id="setorEnd" min="1" style="max-width:75px" title="Sampai ayat">
         <button class="pri sm" onclick="loadSetorAyah()">Muat</button>
       </div>
       <div class="row" style="margin-top:8px">
         <button class="pri" id="btnSetorStart" onclick="startSetor()">Mulai Setor</button>
-        <button class="bad hidden" id="btnSetorStop" onclick="stopSetor()">Berhenti</button>
-        <button class="sm" onclick="toggleSetorText()">Sembunyi/Lihat Ayat</button>
+        <button class="bad hidden" id="btnSetorStop" onclick="stopSetor();$('setorStatus').textContent='Berhenti.'">Berhenti</button>
+        <button class="sm" id="btnSetorText" onclick="toggleSetorText()">Sembunyikan Ayat</button>
+        <button class="sm" onclick="skipWord()">Lewati Kata</button>
       </div>
+      <div id="setorStatus" style="margin-top:8px;font-weight:600"></div>
       <div class="disclaimer">
         Catatan: Pemeriksaan suara otomatis ini hanya mencocokkan teks Arab (setelah normalisasi harakat &amp; alif) dan urutan kata — <b>bukan penilaian tajwid</b>, mad, atau makhraj.
       </div>
     </div>
     <div class="card">
-      <div class="muted">Target Ayat:</div>
+      <div class="muted">Ayat setoran:</div>
       <div id="setorWords" class="ar" style="margin-top:6px"></div>
       <div class="muted" style="margin-top:10px">Teks terdengar:</div>
       <div id="setorHeard" class="ar" style="font-size:20px;color:var(--pri);min-height:34px"></div>
-      <div id="setorStatus" class="muted" style="margin-top:6px"></div>
+      
     </div>
   </section>
   <!-- TAB MODE GURU -->
@@ -358,6 +366,7 @@ async function initSurahs(){
   const sel = document.getElementById('setorSurah');
   sel.innerHTML = state.surahs.map(s=>`<option value="${s.number}">${s.number}. ${s.englishName} (${s.numberOfAyahs})</option>`).join('');
   loadSetorAyah();
+  openSurah(+store.getItem('mj_last_surah') || 1);
 }
 document.getElementById('surahSearch').addEventListener('input', e=>renderSurahList(e.target.value));
 function renderSurahList(q){
@@ -373,6 +382,7 @@ async function openSurah(num){
   const s = state.surahs.find(x=>x.number===num);
   if(!s) return;
   state.currentSurah = s;
+  store.setItem('mj_last_surah', String(num));
   state.hideAllSurah = false;
   state.revealedWords.clear();
   state.hiddenAyahs.clear();
@@ -385,6 +395,7 @@ async function openSurah(num){
   document.getElementById('surahAyahs').innerHTML = '<div class="muted">Memuat ayat...</div>';
   try {
     const r = await fetch(`${API}/surah/${num}/quran-uthmani`).then(x=>x.json());
+    if(state.currentSurah !== s) return;
     state.currentAyahs = r.data.ayahs || [];
     renderSurahAyahs();
   } catch(e){
@@ -425,8 +436,8 @@ function ayahHTML(ctx, surah, a){
   }).join(' ');
   return `<div class="ayah-box">
     ${skip ? `<div class="ar" style="text-align:center">${esc(words.slice(0,skip).join(' '))}</div>` : ''}
-    <div class="ar">${html} <span class="ayah-num">${n}</span></div>
-    <div class="bar"><button class="sm" onclick="playAyah(${surah},${n})">▶ Audio</button>
+    <div class="ar">${html} <span class="ayah-num" onclick="this.closest('.ayah-box').classList.toggle('open')">${n}</span></div>
+    <div class="bar ayah-acts"><button class="sm" onclick="playAyah(${surah},${n})">▶ Audio</button>
     <button class="sm" onclick="goSetor(${surah},${n})">🎤 Setor</button></div></div>`;
 }
 function tapWord(ctx, wk){
@@ -563,30 +574,87 @@ function setMarkMode(m){
 }
 
 /* ===== SETOR ===== */
-let setorPlain = [], setorToken = 0, audioCtx = null;
+let setorList = [], setorPos = 0, setorBad = -1, setorToken = 0, audioCtx = null, listening = false;
+// pasangkan kata tampilan (uthmani) dengan kata pembanding (simple)
+function pairWords(uth, simple){
+  const u = splitWords(uth), p = splitWords(simple).filter(w => norm(w));
+  if(u.length > 1 && !norm(u[0])) u.splice(0, 2, u[0] + ' ' + u[1]);
+  const out = [];
+  let j = 0;
+  u.forEach(w => {
+    let t = p[j++] || '';
+    if((t === 'يا' || t === 'ها') && u.length < p.length) t += p[j++] || '';
+    out.push({show:w, text:t});
+  });
+  return j === p.length ? out : p.map(w => ({show:w, text:w}));
+}
 async function loadSetorAyah(){
-  stopSetor(true);
-  const my = ++setorToken, s = +$('setorSurah').value || 1, n = +$('setorAyah').value || 1;
-  setorPlain = [];
+  stopSetor();
+  const my = ++setorToken, s = +$('setorSurah').value || 1;
+  setorList = []; setorPos = 0; setorBad = -1;
   $('setorHeard').textContent = ''; $('setorStatus').textContent = '';
   $('setorWords').textContent = 'Memuat...';
   try{
-    const [uth, simple] = await getData(`/ayah/${s}:${n}/editions/quran-uthmani,quran-simple-clean`);
+    const [uth, simple] = await Promise.all([getData(`/surah/${s}/quran-uthmani`), getData(`/surah/${s}/quran-simple-clean`)]);
     if(my !== setorToken) return;
-    const skip = basmalahCount(s, n);
-    setorPlain = splitWords(simple.text).slice(skip);
-    $('setorWords').textContent = splitWords(uth.text).slice(skip).join(' ');
+    const max = uth.ayahs.length;
+    const from = Math.min(max, Math.max(1, parseInt($('setorAyah').value) || 1));
+    const to = Math.min(max, Math.max(from, parseInt($('setorEnd').value) || max));
+    $('setorAyah').value = from; $('setorEnd').value = to;
+    for(let n = from; n <= to; n++){
+      const skip = basmalahCount(s, n);
+      const u = splitWords(uth.ayahs[n-1].text).slice(skip).join(' ');
+      const p = splitWords(simple.ayahs[n-1].text).slice(skip).join(' ');
+      pairWords(u, p).forEach((w, i, a) => setorList.push({...w, ayah:n, last:i === a.length-1}));
+    }
+    renderSetor();
   }catch(e){
-    if(my === setorToken) $('setorWords').textContent = 'Gagal memuat ayat. Periksa nomor ayat dan internet.';
+    if(my === setorToken) $('setorWords').textContent = 'Gagal memuat ayat. Periksa internet.';
   }
+}
+function renderSetor(){
+  $('setorWords').innerHTML = setorList.map((w, i) => {
+    const cls = i < setorPos ? 's-ok' : i === setorBad ? 's-bad' : '';
+    const hide = state.setorHideTarget && i >= setorPos ? ' hidden-w' : '';
+    return `<span class="word ${cls}${hide}">${esc(w.show)}</span>` + (w.last ? ` <span class="ayah-num">${w.ayah}</span>` : '');
+  }).join(' ');
 }
 function goSetor(surah, ayah){
   switchTab('setor', navBtn(3));
-  $('setorSurah').value = surah; $('setorAyah').value = ayah; loadSetorAyah();
+  $('setorSurah').value = surah; $('setorAyah').value = ayah; $('setorEnd').value = ''; loadSetorAyah();
 }
 function toggleSetorText(){
   state.setorHideTarget = !state.setorHideTarget;
-  $('setorWords').style.filter = state.setorHideTarget ? 'blur(9px)' : '';
+  $('btnSetorText').textContent = state.setorHideTarget ? 'Tampilkan Ayat' : 'Sembunyikan Ayat';
+  renderSetor();
+}
+function skipWord(){
+  if(setorPos >= setorList.length) return;
+  setorPos++; setorBad = -1; renderSetor();
+}
+// cocokkan ucapan satu per satu; berhenti pada kesalahan pertama
+function checkSpoken(text){
+  const h = text.split(/\s+/).filter(Boolean).map(norm).filter(Boolean);
+  const t = i => setorList[i] ? norm(setorList[i].text) : null;
+  const opening = ['اعوذ','بالله','من','الشيطان','الرجيم','بسم','الله','الرحمن','الرحيم'].map(norm);
+  for(let i = 0; i < h.length && setorPos < setorList.length; i++){
+    const w = h[i];
+    if(w === t(setorPos)) setorPos++;
+    else if(setorList[setorPos+1] && w === t(setorPos) + t(setorPos+1)) setorPos += 2;
+    else if(h[i+1] && w + h[i+1] === t(setorPos)){ setorPos++; i++; }
+    else if(setorList.slice(Math.max(0, setorPos-4), setorPos).some(x => norm(x.text) === w)) continue; // mengulang kata sebelumnya
+    else if(setorPos === 0 && opening.includes(w)) continue;
+    else {
+      setorBad = setorPos; renderSetor(); beep();
+      const prev = setorList.slice(Math.max(0, setorPos-2), setorPos).map(x => x.show).join(' ');
+      $('setorStatus').innerHTML = `<span style="color:var(--bad)">Salah, ulangi${prev ? ' setelah: <span class="ar" style="font-size:20px">' + esc(prev) + '</span>' : ' dari awal ayat'}</span>`;
+      return;
+    }
+    setorBad = -1;
+  }
+  renderSetor();
+  if(setorPos >= setorList.length){ stopSetor(); $('setorStatus').textContent = 'Selesai, semua kata terbaca.'; }
+  else $('setorStatus').textContent = 'Benar, lanjutkan...';
 }
 function beep(){
   try{
@@ -596,18 +664,6 @@ function beep(){
   }catch(e){}
   if(navigator.vibrate) navigator.vibrate(400);
 }
-function matchWords(target, heard){
-  const x = target.map(norm), y = heard.split(/\s+/).filter(Boolean).map(norm);
-  const d = Array.from({length:x.length+1}, () => Array(y.length+1).fill(0));
-  for(let i=x.length-1;i>=0;i--) for(let j=y.length-1;j>=0;j--)
-    d[i][j] = x[i]===y[j] ? d[i+1][j+1]+1 : Math.max(d[i+1][j], d[i][j+1]);
-  const ok = x.map(() => false);
-  for(let i=0,j=0; i<x.length && j<y.length;){
-    if(x[i]===y[j]){ ok[i]=true; i++; j++; }
-    else if(d[i+1][j] >= d[i][j+1]) i++; else j++;
-  }
-  return ok;
-}
 function setorButtons(on){
   $('btnSetorStart').classList.toggle('hidden', on);
   $('btnSetorStop').classList.toggle('hidden', !on);
@@ -615,35 +671,42 @@ function setorButtons(on){
 function startSetor(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR){ $('setorStatus').textContent = 'Browser ini tidak mendukung pengenalan suara. Buka di Chrome.'; return; }
-  if(!setorPlain.length){ $('setorStatus').textContent = 'Muat ayat dulu.'; return; }
-  stopAudio(); stopSetor(true);
+  if(!setorList.length){ $('setorStatus').textContent = 'Muat ayat dulu.'; return; }
+  stopAudio(); stopSetor();
+  if(setorPos >= setorList.length){ setorPos = 0; setorBad = -1; renderSetor(); }
   try{ audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); }catch(e){}
-  const r = new SR(), target = setorPlain.slice();
-  let heard = '', error = '';
+  listening = true; setorButtons(true);
+  $('setorStatus').textContent = 'Mendengarkan...';
+  listen(SR);
+}
+// satu sesi per ucapan, lalu menyala lagi (lebih stabil di Android)
+function listen(SR){
+  const r = new SR();
+  let error = '';
   state.recognition = r;
-  r.lang = 'ar-SA'; r.continuous = true; r.interimResults = true;
+  r.lang = 'ar-SA'; r.continuous = false; r.interimResults = true;
   r.onresult = e => {
-    heard = Array.from(e.results).map(x => x[0].transcript).join(' ');
-    $('setorHeard').textContent = heard;
+    if(state.recognition !== r) return;
+    const res = e.results[e.results.length-1];
+    $('setorHeard').textContent = res[0].transcript;
+    if(res.isFinal) checkSpoken(res[0].transcript);
   };
   r.onerror = e => { error = e.error; };
   r.onend = () => {
-    if(state.recognition !== r) return;
-    state.recognition = null; setorButtons(false);
-    if(!heard.trim()){ $('setorStatus').textContent = error ? 'Mikrofon gagal: ' + error : 'Suara tidak terdengar. Ulangi.'; return; }
-    const ok = matchWords(target, heard), wrong = ok.filter(v => !v).length;
-    $('setorStatus').innerHTML = `<div>${wrong ? wrong + ' kata salah atau tidak terdeteksi' : 'Semua kata terdeteksi'}</div>
-      <div class="ar">${target.map((w,i) => `<span class="word ${ok[i]?'s-ok':'s-bad'}">${esc(w)}</span>`).join(' ')}</div>`;
-    if(wrong) beep();
+    if(state.recognition !== r || !listening) return;
+    if(error && error !== 'no-speech' && error !== 'aborted'){
+      stopSetor(); $('setorStatus').textContent = 'Mikrofon gagal: ' + error; return;
+    }
+    setTimeout(() => { if(listening && state.recognition === r) listen(SR); }, 150);
   };
-  $('setorHeard').textContent = ''; $('setorStatus').textContent = 'Mendengarkan... tekan Berhenti jika selesai.';
-  setorButtons(true);
-  try{ r.start(); }catch(e){ state.recognition = null; setorButtons(false); $('setorStatus').textContent = 'Mikrofon tidak bisa dimulai.'; }
+  try{ r.start(); }catch(e){ stopSetor(); $('setorStatus').textContent = 'Mikrofon tidak bisa dimulai.'; }
 }
-function stopSetor(cancel){
+function stopSetor(){
+  listening = false;
   const r = state.recognition;
-  if(!r) return;
-  if(cancel){ state.recognition = null; r.abort(); setorButtons(false); } else r.stop();
+  state.recognition = null;
+  if(r) r.abort();
+  setorButtons(false);
 }
 
 /* ===== MODE GURU ===== */
