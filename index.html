@@ -396,7 +396,10 @@ function wibTodayStr(offsetDays=0){
 function updateClock(){
   const fmt = (locale, o) => new Intl.DateTimeFormat(locale, {timeZone:'Asia/Jakarta', ...o}).format(new Date());
   const masehi = fmt('id-ID', {weekday:'short', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
-  const hijri = fmt('id-ID-u-ca-islamic-umalqura', {day:'numeric', month:'long', year:'numeric'}).replace(/\s*H$/, '');
+  const p = {};
+  new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', {timeZone:'Asia/Jakarta', day:'numeric', month:'numeric', year:'numeric'}).formatToParts(new Date()).forEach(x => p[x.type] = x.value);
+  const bulan = ['Muharram','Safar','Rabiulawal','Rabiulakhir','Jumadilawal','Jumadilakhir','Rajab',"Syakban",'Ramadan','Syawal','Zulkaidah','Zulhijah'];
+  const hijri = p.day + ' ' + bulan[parseInt(p.month, 10) - 1] + ' ' + parseInt(p.year, 10);
   document.getElementById('wibClock').innerHTML = masehi + ' WIB<br>' + hijri + ' H';
 }
 setInterval(updateClock, 30000); updateClock();
